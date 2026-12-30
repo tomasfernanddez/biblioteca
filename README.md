@@ -1,257 +1,106 @@
-# 📚 BookCheckout
+# BookCheckout
 
-![Bun](https://img.shields.io/badge/Bun-1.x-000000?logo=bun&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Architecture](https://img.shields.io/badge/Clean%20Architecture-feature%20modules-6E4AFF)
-![Tests](https://img.shields.io/badge/tests-bun%3Atest-F472B6)
+Backend de préstamos de libros en **Bun y TypeScript estricto**. Proyecto de la Clase 14 de Node.js de Kopius · The Academy para practicar Clean Architecture, inversión de dependencias y desarrollo asistido con un AI Harness.
 
-Backend de préstamos de libros para aprender **Clean Architecture** desarrollando con un **AI Harness**.
+## Estado del proyecto
 
-> **Objetivo:** practicar cómo separar las reglas de negocio de la tecnología, con un agente de IA como herramienta dirigida por vos y guiado por las reglas de [`AGENTS.md`](./AGENTS.md).
+El proyecto incluye el dominio de libros, socios y préstamos, sus casos de uso y repositorios en memoria. `bun run start` inicia la API de préstamos en el puerto 3000.
 
----
+| Módulo | Qué incluye |
+| --- | --- |
+| `books` | Entidad `Book`, caso de uso `RegisterBookUseCase` y repositorio en memoria. |
+| `members` | Entidad `Member`, caso de uso `RegisterMemberUseCase` y repositorio en memoria. |
+| `loans` | Entidad `Loan`, objetos de valor `LoanPeriod` y `LocalDate`, caso de uso `BorrowBook` y repositorio en memoria. |
+| `shared` | Identificadores, errores de dominio, contratos `Clock` e `IdGenerator`, y un generador incremental de IDs. |
 
-## ⚡ Inicio rápido
+## Inicio rápido
 
-Requisito: [Bun](https://bun.sh) 1.x.
+Requisito de desarrollo: **Bun**. Los comandos se verificaron con Bun **1.5.0**.
 
-```bash
-git clone git@github.com:reyduar/BookCheckout.git
-cd BookCheckout
+Desde la raíz del proyecto, donde está `package.json`, ejecutá:
+
+```powershell
+bun --version
 bun install
-bun test            # corre los tests
-bun run typecheck   # chequea los tipos
+bun test
+bun run typecheck
 ```
 
-| Script | Qué hace |
+En Windows, si PowerShell no encuentra `bun` después de instalarlo, agregá `%USERPROFILE%\.bun\bin` al **Path de usuario** y volvé a abrir la terminal. Si usás la terminal integrada, reiniciá VS Code.
+
+| Comando | Para qué sirve |
 | --- | --- |
-| `bun run dev` | Ejecuta `src/main.ts` en modo watch |
-| `bun run start` | Ejecuta `src/main.ts` |
-| `bun test` | Corre todos los tests con `bun:test` |
-| `bun test tests/loans` | Corre los tests de un solo módulo |
-| `bun run typecheck` | Chequea tipos con `bun check` |
+| `bun run start` | Ejecuta el punto de entrada `src/main.ts`. |
+| `bun run dev` | Ejecuta el punto de entrada y reinicia al guardar cambios. |
+| `bun test` | Ejecuta toda la suite con `bun:test`. |
+| `bun test tests/loans` | Ejecuta los tests del módulo de préstamos. |
+| `bun run typecheck` | Revisa los tipos con `bun check`. |
 
----
+## Probar `POST /loans` desde PowerShell
 
-## 🧭 El dominio
+Por defecto los repositorios arrancan vacíos. Para precargar un libro con una copia (`book-demo`) y un socio estándar activo sin préstamos (`member-demo`), iniciá el servidor así:
 
-Una biblioteca presta libros a sus socios. Un préstamo se **acepta** solo si se cumplen las tres condiciones:
+```powershell
+$env:SEED_DEMO = '1'
+bun run start
+```
 
-- ✅ El libro tiene al menos una copia disponible.
-- ✅ El socio no está suspendido.
-- ✅ El socio no alcanzó su límite de préstamos activos.
+Desde otra ventana de PowerShell:
 
-| Tipo de socio | Préstamos activos | Duración del préstamo |
-| --- | --- | --- |
+```powershell
+Invoke-WebRequest -Method Post -Uri 'http://localhost:3000/loans' -ContentType 'application/json' -Body '{"bookId":"book-demo","memberId":"member-demo"}'
+```
+
+La primera solicitud devuelve **201** con `loanId` y `dueDate`. Si repetís el comando, PowerShell informa un error HTTP **409**: la única copia ya se prestó (`book_unavailable`). Los datos se pierden al reiniciar. Para volver al arranque vacío, detené el servidor y ejecutá `$env:SEED_DEMO = $null` antes de iniciarlo nuevamente.
+
+| HTTP | `reason` en el cuerpo JSON de error |
+| --- | --- |
+| 400 | `invalid_request`: JSON inválido o IDs ausentes, vacíos o de tipo incorrecto. |
+| 404 | `book_not_found` o `member_not_found`. |
+| 403 | `member_suspended`. |
+| 409 | `book_unavailable` o `loan_limit_reached`. |
+
+## Reglas de préstamo
+
+Para prestar un libro debe haber al menos una copia disponible, el socio debe estar activo y sus préstamos vigentes deben estar por debajo del límite de su membresía.
+
+| Membresía | Máximo de préstamos activos | Duración |
+| --- | ---: | ---: |
 | `standard` | 3 | 14 días |
 | `premium` | 5 | 28 días |
 
-Cuando el préstamo se acepta:
+Cuando se acepta el préstamo, la regla de negocio exige descontar una copia, sumar un préstamo activo al socio y registrar el préstamo con sus fechas de inicio y vencimiento. `BorrowBook` entrega esos tres cambios juntos a `LoanRepository.saveBorrowing`. El adaptador en memoria actualiza el libro y el socio en sus repositorios y guarda el préstamo antes de responder.
 
-1. Baja en uno la cantidad de copias disponibles del libro.
-2. Sube en uno el contador de préstamos activos del socio.
-3. Se registra un préstamo con fecha de inicio y de vencimiento.
+- [Especificación del dominio](./docs/requriments/spec.md)
+- [Escenarios de aceptación en Gherkin](./docs/requriments/book-checkout.feature)
 
-📄 Especificación completa: [`docs/requriments/spec.md`](./docs/requriments/spec.md)
+## Arquitectura
 
----
+El código se organiza por módulo de negocio en `src/books/`, `src/members/` y `src/loans/`. Los contratos y utilidades compartidos viven en `src/shared/`.
 
-## ✅ Criterios de aceptación (Gherkin)
-
-Los escenarios están en [`docs/requriments/book-checkout.feature`](./docs/requriments/book-checkout.feature). Cada comportamiento nuevo arranca con un escenario.
-
-```gherkin
-Feature: Borrow a book
-
-  Scenario: A standard member borrows an available book
-    Given a book with one available copy
-    And an active standard member with no active loans
-    When the member borrows the book on 2026-12-01
-    Then the loan is accepted
-    And its due date is 2026-12-15
-    And the book has no available copies
-    And the member has one active loan
-
-  Scenario: A suspended member tries to borrow a book
-    Given a book with one available copy
-    And a suspended member
-    When the member tries to borrow the book
-    Then the loan is rejected because the member is suspended
-
-  Scenario: A book has no available copies
-    Given a book with no available copies
-    And an active member below the loan limit
-    When the member tries to borrow the book
-    Then the loan is rejected because the book is unavailable
-```
-
-<details>
-<summary><strong>¿Qué es Gherkin y por qué lo usamos?</strong></summary>
-
-Gherkin es un lenguaje para describir el comportamiento esperado del software con lenguaje natural estructurado (`Given` / `When` / `Then`). Lo entienden desarrolladores, testers y analistas de negocio. Es la base de **BDD** (Behavior-Driven Development).
-
-Lo usamos para:
-
-- Definir criterios de aceptación.
-- Reducir ambigüedades en los requerimientos.
-- Facilitar la comunicación entre negocio, desarrollo y QA.
-- Documentar el comportamiento esperado del sistema.
-- Automatizar pruebas de aceptación.
-
-Para generar escenarios a partir de historias de usuario con un agente:
-
-```bash
-npx skills add https://github.com/testland/qa --skill gherkin-from-stories
-```
-
-</details>
-
----
-
-## 🏛️ Arquitectura
-
-Usamos **Clean Architecture** organizada en **feature modules**: cada módulo de negocio encapsula sus propias capas.
-
-```text
-src/
-├── books/                     # módulo: libros
-├── members/                   # módulo: socios
-├── loans/                     # módulo: préstamos
-│   ├── presentation/          # recibe peticiones externas y prepara las respuestas
-│   ├── infrastructure/
-│   │   └── repositories/      # implementaciones concretas de los repositorios
-│   ├── application/
-│   │   └── use-cases/         # un archivo por acción de la aplicación
-│   └── domain/
-│       ├── entities/          # objetos de negocio y sus reglas
-│       └── repositories/      # contratos (interfaces) de persistencia
-├── shared/
-│   ├── domain/                # errores, identificadores y puertos globales
-│   ├── infrastructure/        # implementaciones compartidas
-│   └── presentation/          # http, config, validations
-└── main.ts                    # punto de entrada y composición
-tests/                         # espejo exacto de src/
-```
-
-### Regla de dependencias
-
-Las dependencias apuntan **siempre hacia adentro**: el dominio no conoce la tecnología.
-
-```text
-presentation ─┐
-              ├──▶ application ──▶ domain
-infrastructure┘
-```
-
-| Capa | Responsabilidad | Puede depender de |
+| Capa | Responsabilidad | Dependencias permitidas |
 | --- | --- | --- |
-| `domain` | Reglas de negocio puras: entidades, value objects y contratos | solo `domain` |
-| `application` | Orquesta los pasos de cada caso de uso | `domain` |
-| `infrastructure` | Implementa los contratos (persistencia, ids, reloj) | `domain`, `application` |
-| `presentation` | Expone la aplicación al mundo exterior (HTTP) | `application`, `domain` |
+| `domain` | Entidades, objetos de valor, reglas y contratos. | Dominio. |
+| `application` | Orquestación de casos de uso. | Dominio. |
+| `infrastructure` | Implementaciones concretas de repositorios y otros contratos. | Dominio y aplicación. |
+| `presentation` | Adaptación de solicitudes y respuestas HTTP. | Aplicación y dominio. |
 
-### Estado actual
+La inversión de dependencias se ve en `BorrowBook`. Su constructor recibe los contratos `BookRepository`, `MemberRepository`, `LoanRepository`, `Clock` e `IdGenerator`. El repositorio en memoria implementa el contrato del dominio y los tests pueden reemplazarlo por un doble. La composición de las implementaciones concretas se hace en [`src/main.ts`](./src/main.ts).
 
-| Módulo | Dominio | Casos de uso | Infraestructura | Presentación |
-| --- | --- | --- | --- | --- |
-| `books` | `Book` | `RegisterBookUseCase` | `InMemoryBookRepository` | — |
-| `members` | `Member` | `RegisterMemberUseCase` | `InMemoryMemberRepository` | — |
-| `loans` | `Loan`, `LoanPeriod`, `LocalDate` | `BorrowBook` | `InMemoryLoanRepository` | — |
-| `shared` | `DomainRuleViolation`, `ConflictError`, ids, `Clock`, `IdGenerator` | — | `IncrementalIdGenerator` | — |
+## Tests
 
----
+Los tests usan `bun:test`. Cada archivo `*.test.ts` refleja la ruta de lo que prueba. Por ejemplo, el test de `src/books/domain/entities/book.ts` está en [`tests/books/domain/entities/book.test.ts`](./tests/books/domain/entities/book.test.ts). Los casos de uso se prueban con dobles escritos a mano, como `BookRepositoryStub`, `LoanRepositorySpy` y `FixedClock`.
 
-## 🧪 Tests
-
-`tests/` es un **espejo exacto de `src/`**: cada test vive en la misma ruta que el archivo que prueba y se llama `<archivo>.test.ts`.
-
-```text
-src/books/domain/entities/book.ts
-tests/books/domain/entities/book.test.ts
-```
-
-- Framework: `bun:test`, sin librerías de mocking.
-- Test doubles escritos a mano que implementan las interfaces del dominio (`BookRepositoryStub`, `LoanRepositorySpy`, `FixedClock`).
-- Flujo test-first: **RED → GREEN → refactor**.
-
----
-
-## 🤖 Desarrollo con AI Harness
-
-Las reglas para los agentes de IA viven en un único archivo:
-
-| Archivo | Para qué sirve |
+| Escenario | Cobertura actual |
 | --- | --- |
-| [`AGENTS.md`](./AGENTS.md) | Fuente única: arquitectura, convenciones de código, tests y límites para agentes |
-| [`CLAUDE.md`](./CLAUDE.md) | Importa `AGENTS.md` para Claude Code, sin duplicar reglas |
+| Socio estándar toma prestado un libro disponible | Cubierto en `BorrowBook`, con vencimiento y cambios esperados. |
+| Libro sin copias disponibles | Cubierto en `BorrowBook`. |
+| Socio al límite de préstamos | Cubierto en `BorrowBook`. |
+| Socio suspendido | Cubierto en `Member` y en `BorrowBook`. |
 
-Para cambiar una regla, editá `AGENTS.md`.
+## Tarea 019 · AI Harness
 
----
-
-## 🗺️ Próximos pasos
-
-- [ ] Capa `presentation` con una API HTTP.
-- [ ] Composición de dependencias en `src/main.ts`.
-- [ ] Cubrir con tests de caso de uso los tres escenarios Gherkin.
-- [ ] Saldar la deuda de nombres listada en [`AGENTS.md`](./AGENTS.md#deuda-conocida).
-
----
-
-<details>
-<summary><strong>🛠️ Cómo se creó el proyecto</strong></summary>
-
-```bash
-bun init -y
-mkdir src
-mv index.ts src/main.ts
-```
-
-`package.json`:
-
-```json
-{
-  "name": "bookcheckout",
-  "module": "index.ts",
-  "type": "module",
-  "private": true,
-  "scripts": {
-    "dev": "bun --watch src/main.ts",
-    "start": "bun run src/main.ts",
-    "test": "bun test",
-    "typecheck": "bun check"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "typescript": "6"
-  }
-}
-```
-
-`tsconfig.json` (TypeScript estricto y alias `@/` hacia `src/`):
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "paths": {
-      "@/*": ["./src/*"]
-    },
-    "types": ["bun"]
-  },
-  "include": ["src", "tests"]
-}
-```
-
-</details>
-#   b i b l i o t e c a  
- 
+- [x] Crear `AGENTS.md` en la raíz con las reglas de arquitectura, convenciones y pruebas.
+- [x] Crear `CLAUDE.md` en la raíz con la importación `@AGENTS.md` para compartir las mismas reglas.
+- [x] Completar la cobertura del socio suspendido en el caso de uso y verificar la suite.
+- [x] Implementar el primer flujo HTTP de préstamo y conectar sus dependencias concretas en `src/main.ts`.

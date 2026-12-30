@@ -122,6 +122,21 @@ describe("BorrowBook", () => {
     expect(loanRepository.savedChanges?.loan.id).toBe(loanId("loan-42"));
   });
 
+  test("does not persist when the member is suspended", async () => {
+    const { useCase, loanRepository } = createUseCase({
+      availableCopies: 1,
+      suspended: true,
+    });
+
+    const result = await useCase.execute({
+      bookId: "book-1",
+      memberId: "member-1",
+    });
+
+    expect(result).toEqual({ ok: false, reason: "member_suspended" });
+    expect(loanRepository.savedChanges).toBeNull();
+  });
+
   test("does not persist when the book is unavailable", async () => {
     const { useCase, loanRepository } = createUseCase({ availableCopies: 0 });
 
