@@ -1,0 +1,23 @@
+{
+  "name": "biblioteca",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
